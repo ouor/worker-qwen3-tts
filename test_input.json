@@ -1,0 +1,16 @@
+{
+  "input": {
+    "text": "Hello! This is a test of the Qwen3 TTS RunPod worker.",
+    "language": "English",
+    "mode": "custom_voice",
+    "speaker": "aiden",
+    "streaming": true,
+    "chunk_size": 12,
+    "response_format": "opus",
+    "temperature": 0.9,
+    "top_k": 50,
+    "top_p": 1.0,
+    "repetition_penalty": 1.05,
+    "max_new_tokens": 2048
+  }
+}
