@@ -19,6 +19,7 @@ from exceptions import (
     InferenceError,
     InvalidRefAudioError,
     ModelLoadError,
+    RefAudioDownloadError,
 )
 from schemas import AudioChunk, TTSRequest, TTSResult
 
@@ -149,14 +150,18 @@ class TTSEngine:
     # ── Ref-audio helper ─────────────────────────────────────────────────────
 
     @contextmanager
-    def _ref_audio_tempfile(self, ref_audio_base64: str):
-        """Decode base64 → temp WAV file, clean up on exit."""
-        try:
-            raw = base64.b64decode(ref_audio_base64)
-        except Exception as e:
-            raise InvalidRefAudioError(f"Base64 decoding failed: {e}") from e
+    def _ref_audio_tempfile(self, ref_audio: str):
+        """Resolve ref_audio to a temporary file path and clean up on exit.
 
-        suffix = ".wav"
+        Accepted input formats:
+          - ``https://...`` / ``http://...``  — downloaded from URL
+          - ``data:<mime>;base64,<data>``      — decoded from data URL
+          - ``<raw base64>``                   — decoded directly
+        """
+        raw = self._resolve_ref_audio(ref_audio)
+
+        # Detect file extension from first bytes (WAV: RIFF, OGG: OggS, MP3: ID3/\xff)
+        suffix = _detect_audio_suffix(raw)
         tmp = tempfile.NamedTemporaryFile(suffix=suffix, delete=False)
         try:
             tmp.write(raw)
@@ -168,6 +173,36 @@ class TTSEngine:
                 os.unlink(tmp.name)
             except OSError:
                 pass
+
+    @staticmethod
+    def _resolve_ref_audio(ref_audio: str) -> bytes:
+        """Return raw audio bytes from a URL, data URL, or base64 string."""
+        import urllib.request
+        import urllib.error
+
+        if ref_audio.startswith("http://") or ref_audio.startswith("https://"):
+            logger.debug(f"Downloading ref_audio from URL: {ref_audio[:80]}...")
+            try:
+                with urllib.request.urlopen(ref_audio, timeout=30) as resp:
+                    return resp.read()
+            except urllib.error.URLError as e:
+                raise RefAudioDownloadError(ref_audio, str(e)) from e
+            except Exception as e:
+                raise RefAudioDownloadError(ref_audio, str(e)) from e
+
+        if ref_audio.startswith("data:"):
+            # data:<mime>;base64,<data>
+            try:
+                _, rest = ref_audio.split(",", 1)
+                return base64.b64decode(rest)
+            except Exception as e:
+                raise InvalidRefAudioError(f"data URL decoding failed: {e}") from e
+
+        # Plain base64
+        try:
+            return base64.b64decode(ref_audio)
+        except Exception as e:
+            raise InvalidRefAudioError(f"Base64 decoding failed: {e}") from e
 
     # ── Streaming generation ─────────────────────────────────────────────────
 
@@ -204,7 +239,7 @@ class TTSEngine:
                 )
 
             elif request.mode == "voice_clone":
-                with self._ref_audio_tempfile(request.ref_audio_base64) as ref_path:
+                with self._ref_audio_tempfile(request.ref_audio) as ref_path:
                     yield from self._stream_voice_clone(request, ref_path, kwargs)
                     return  # ref_path cleaned up by context manager
 
@@ -272,7 +307,7 @@ class TTSEngine:
                     instruct=request.instruct, **kwargs
                 )
             elif request.mode == "voice_clone":
-                with self._ref_audio_tempfile(request.ref_audio_base64) as ref_path:
+                with self._ref_audio_tempfile(request.ref_audio) as ref_path:
                     arrays, sr = self._model.generate_voice_clone(
                         ref_audio=ref_path,
                         ref_text=request.ref_text,
@@ -294,6 +329,21 @@ class TTSEngine:
             raise InferenceError(str(e)) from e
         except Exception as e:
             raise InferenceError(str(e)) from e
+
+
+# ── Audio file helpers ───────────────────────────────────────────────────────
+
+def _detect_audio_suffix(raw: bytes) -> str:
+    """Return a file suffix based on the magic bytes of raw audio data."""
+    if raw[:4] == b"RIFF":
+        return ".wav"
+    if raw[:4] == b"OggS":
+        return ".ogg"
+    if raw[:3] == b"ID3" or (len(raw) >= 2 and raw[0] == 0xFF and raw[1] & 0xE0 == 0xE0):
+        return ".mp3"
+    if raw[:4] == b"fLaC":
+        return ".flac"
+    return ".wav"  # fallback
 
 
 # ── Audio conversion utilities ───────────────────────────────────────────────

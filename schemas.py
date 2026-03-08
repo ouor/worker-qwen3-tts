@@ -59,7 +59,7 @@ class TTSRequest:
     mode: str = "custom_voice"
 
     # voice_clone fields
-    ref_audio_base64: Optional[str] = None
+    ref_audio: Optional[str] = None  # base64, data:..., or https://...
     ref_text: Optional[str] = None
     xvec_only: bool = True
     append_silence: bool = True
@@ -142,14 +142,25 @@ def make_completed_message(
 
 # ── Validation ───────────────────────────────────────────────────────────────
 
-def _check_base64(value: str, field_name: str) -> None:
-    """Raise InvalidBase64Error if value is not valid base64."""
+def _classify_ref_audio(value: str) -> str:
+    """Return the input type of a ref_audio value: 'url', 'data_url', or 'base64'."""
+    if value.startswith("http://") or value.startswith("https://"):
+        return "url"
+    if value.startswith("data:"):
+        return "data_url"
+    return "base64"
+
+
+def _check_ref_audio(value: str) -> None:
+    """Validate ref_audio field syntax. Raises InvalidBase64Error for bad base64."""
     import base64
 
-    try:
-        base64.b64decode(value, validate=True)
-    except Exception:
-        raise InvalidBase64Error(field_name)
+    kind = _classify_ref_audio(value)
+    if kind == "base64":
+        try:
+            base64.b64decode(value, validate=True)
+        except Exception:
+            raise InvalidBase64Error("ref_audio")
 
 
 def validate_request(data: dict) -> TTSRequest:
@@ -173,15 +184,16 @@ def validate_request(data: dict) -> TTSRequest:
         raise InvalidLanguageError(language, VALID_LANGUAGES)
 
     # --- mode-specific required fields ---
-    ref_audio_base64 = data.get("ref_audio_base64")
+    # Accept ref_audio (new name) with fallback to legacy ref_audio_base64
+    ref_audio = data.get("ref_audio") or data.get("ref_audio_base64")
     ref_text = data.get("ref_text")
     speaker = data.get("speaker")
     instruct = data.get("instruct")
 
     if mode == "voice_clone":
-        if not ref_audio_base64 or not ref_text:
+        if not ref_audio or not ref_text:
             raise MissingRefAudioError()
-        _check_base64(ref_audio_base64, "ref_audio_base64")
+        _check_ref_audio(ref_audio)
 
     elif mode == "custom_voice":
         if not speaker:
@@ -234,7 +246,7 @@ def validate_request(data: dict) -> TTSRequest:
         text=text.strip(),
         language=language,
         mode=mode,
-        ref_audio_base64=ref_audio_base64,
+        ref_audio=ref_audio,
         ref_text=ref_text,
         xvec_only=bool(data.get("xvec_only", True)),
         append_silence=bool(data.get("append_silence", True)),

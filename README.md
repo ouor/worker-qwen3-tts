@@ -173,7 +173,7 @@ RunPod → handler(event) 호출
                       │     ├─ mode 유효성 확인
                       │     ├─ language 유효성 확인
                       │     ├─ 모드별 필수 필드 확인
-                      │     │     voice_clone  → ref_audio_base64 + ref_text
+                      │     │     voice_clone  → ref_audio (URL/data URL/base64) + ref_text
                       │     │     custom_voice → speaker
                       │     │     voice_design → instruct
                       │     └─ 수치 파라미터 범위 확인
@@ -184,7 +184,8 @@ RunPod → handler(event) 호출
                             └─ TTSEngine.generate_streaming(request)
                                   │
                                   ├─ voice_clone 모드
-                                  │     ├─ ref_audio_base64 → 임시 WAV 파일 디코딩
+                                  │     ├─ ref_audio 해석 (URL 다운로드 / data URL 디코딩 / base64 디코딩)
+                                  │     ├─ → 임시 오디오 파일 기록
                                   │     └─ model.generate_voice_clone_streaming()
                                   │           ├─ [Prefill] 참조 오디오 x-vector 추출
                                   │           ├─ [Prefill] 텍스트 임베딩 구성
@@ -311,7 +312,7 @@ RunPod → handler(event) 호출
 
 | 파라미터 | 타입 | 기본값 | 설명 |
 |----------|------|--------|------|
-| `ref_audio_base64` | string | **필수** | 참조 오디오 WAV 파일의 base64 인코딩 |
+| `ref_audio` | string | **필수** | 참조 오디오. 세 가지 형식 지원: **URL** (`https://...`) / **data URL** (`data:audio/wav;base64,...`) / **raw base64** |
 | `ref_text` | string | **필수** | 참조 오디오의 전사(transcript) |
 | `xvec_only` | bool | `true` | `true`: x-vector 임베딩만 사용 (빠름, 다국어 전환 용이). `false`: 전체 ICL 모드 (음색 일치도 높음) |
 | `append_silence` | bool | `true` | 참조 오디오 끝에 0.5초 무음 추가 (음소 번짐 방지) |
@@ -502,15 +503,25 @@ from client_utils import start_job, wait_for_websocket_address, stream_tts
 ENDPOINT_ID = "your-base-endpoint-id"
 
 async def main():
-    # 참조 오디오를 base64로 인코딩
-    with open("my_voice_sample.wav", "rb") as f:
-        ref_audio_b64 = base64.b64encode(f.read()).decode()
+    # ref_audio는 세 가지 형식 모두 사용 가능:
+
+    # 1) URL (가장 간편)
+    ref_audio_value = "https://example.com/my_voice_sample.wav"
+
+    # 2) data URL
+    # with open("my_voice_sample.wav", "rb") as f:
+    #     b64 = base64.b64encode(f.read()).decode()
+    # ref_audio_value = f"data:audio/wav;base64,{b64}"
+
+    # 3) raw base64
+    # with open("my_voice_sample.wav", "rb") as f:
+    #     ref_audio_value = base64.b64encode(f.read()).decode()
 
     request = {
         "text": "Hello, this is a cloned voice speaking. How does it sound?",
         "language": "English",
         "mode": "voice_clone",
-        "ref_audio_base64": ref_audio_b64,
+        "ref_audio": ref_audio_value,
         "ref_text": "This is the reference transcript of the sample audio.",
         "xvec_only": True,          # True: 빠름 / False: 음색 일치도 높음
         "append_silence": True,     # 음소 번짐 방지
@@ -716,11 +727,12 @@ asyncio.run(main())
 | `INVALID_MODE` | 지원하지 않는 mode | `voice_clone` / `custom_voice` / `voice_design` 중 선택 |
 | `INVALID_LANGUAGE` | 지원하지 않는 language | 레퍼런스 표의 언어 목록 참조 |
 | `MISSING_SPEAKER` | custom_voice 모드에서 `speaker` 누락 | `speaker` 필드 추가 |
-| `MISSING_REF_AUDIO` | voice_clone 모드에서 `ref_audio_base64` 또는 `ref_text` 누락 | 두 필드 모두 추가 |
+| `MISSING_REF_AUDIO` | voice_clone 모드에서 `ref_audio` 또는 `ref_text` 누락 | 두 필드 모두 추가 |
 | `MISSING_INSTRUCT` | voice_design 모드에서 `instruct` 누락 | `instruct` 필드 추가 |
-| `INVALID_BASE64` | `ref_audio_base64`가 유효한 base64가 아님 | 인코딩 방식 확인 |
+| `INVALID_BASE64` | `ref_audio`가 유효한 base64가 아님 | 인코딩 방식 확인 |
 | `INVALID_PARAMETER` | 수치 파라미터 범위 초과 | 레퍼런스 표의 범위 내로 조정 |
-| `INVALID_REF_AUDIO` | 참조 오디오 디코딩 실패 | 유효한 WAV 파일인지 확인 |
+| `INVALID_REF_AUDIO` | data URL 또는 base64 디코딩 실패 | 인코딩 형식 확인 |
+| `REF_AUDIO_DOWNLOAD_ERROR` | URL에서 참조 오디오 다운로드 실패 | URL 접근 가능 여부 확인 (재시도 가능) |
 | `MODEL_LOAD_ERROR` | 모델 로딩 실패 | 컨테이너 로그 확인 |
 | `INFERENCE_ERROR` | 추론 중 예기치 않은 오류 | `details` 필드 및 `logs` 확인 |
 | `CUDA_OOM` | GPU 메모리 부족 | `max_new_tokens` 줄이기 또는 텍스트 단축 |

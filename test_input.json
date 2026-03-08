@@ -1,16 +1,12 @@
 {
   "input": {
-    "text": "Hello! This is a test of the Qwen3 TTS RunPod worker.",
-    "language": "English",
-    "mode": "custom_voice",
-    "speaker": "aiden",
+    "text": "어쩔 수 없이 지금을 살고 있는 이 목소리가 닿는 미래가 행복하다고 말 할 수 있도록 그저 노래하자",
+    "language": "Auto",
+    "mode": "voice_clone",
+    "ref_audio": "https://github.com/ouor/worker-qwen3-tts/raw/refs/heads/main/sample/kim_haru.opus",
+    "ref_text": "용량 때문에 집 컴퓨터에만 저장해두긴 했는데, 괜찮아. 집 학교랑 가깝거든!",
+    "xvec_only": false,
     "streaming": true,
-    "chunk_size": 12,
-    "response_format": "opus",
-    "temperature": 0.9,
-    "top_k": 50,
-    "top_p": 1.0,
-    "repetition_penalty": 1.05,
-    "max_new_tokens": 2048
+    "response_format": "opus"
   }
 }

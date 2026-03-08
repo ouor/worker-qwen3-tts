@@ -68,7 +68,7 @@ class MissingRefAudioError(ValidationError):
     code = "MISSING_REF_AUDIO"
 
     def __init__(self):
-        super().__init__("'ref_audio_base64' and 'ref_text' are required for 'voice_clone' mode.")
+        super().__init__("'ref_audio' and 'ref_text' are required for 'voice_clone' mode.")
 
 
 class MissingInstructError(ValidationError):
@@ -152,3 +152,15 @@ class InvalidRefAudioError(TTSError):
 
     def __init__(self, reason: str):
         super().__init__("Reference audio could not be decoded.", reason)
+
+
+class RefAudioDownloadError(TTSError):
+    code = "REF_AUDIO_DOWNLOAD_ERROR"
+    http_status = 502
+    recoverable = True
+
+    def __init__(self, url: str, reason: str):
+        super().__init__(
+            f"Failed to download reference audio from URL.",
+            f"URL: {url} — {reason}",
+        )
